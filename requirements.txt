@@ -1,0 +1,10 @@
+opencv-python==4.11.0.86
+opencv-contrib-python==4.11.0.86
+mediapipe==0.10.21
+numpy==1.26.4
+jax==0.4.35
+jaxlib==0.4.35
+matplotlib<3.10
+pystray>=0.19.5
+Pillow>=10.0.0
+pynput>=1.7.7

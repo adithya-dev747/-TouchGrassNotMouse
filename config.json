@@ -1,0 +1,44 @@
+{
+  "camera_index": 0,
+  "camera_width": 640,
+  "camera_height": 480,
+  "active_fps": 60,
+  "sleeping_fps": 8,
+
+  "mode": "coexist",
+  "cursor_mode": "relative",
+
+  "owner_lock_enabled": true,
+  "owner_verify_interval_sec": 2.0,
+  "owner_similarity_threshold": 0.85,
+  "owner_absent_lock_sec": 3.0,
+  "owner_hand_bind_margin": 0.55,
+  "owner_liveness_required": true,
+
+  "hardware_override_sleep_sec": 2.0,
+  "idle_pause_sec": 2.5,
+
+  "one_euro_min_cutoff": 1.5,
+  "one_euro_beta": 0.35,
+  "one_euro_d_cutoff": 1.0,
+  "move_deadzone": 0.0008,
+  "relative_sensitivity": 3800.0,
+  "relative_accel_power": 1.30,
+  "absolute_box_margin": 0.14,
+
+  "pinch_press_threshold": 0.32,
+  "pinch_release_threshold": 0.44,
+  "pinch_freeze_ms": 110,
+  "drag_hold_sec": 0.35,
+  "right_click_hold_sec": 0.16,
+  "right_click_cooldown_sec": 0.50,
+  "scroll_deadzone": 0.0035,
+  "scroll_sensitivity": 4200.0,
+
+  "wake_hold_sec": 0.45,
+  "pause_hold_sec": 0.60,
+
+  "show_hud": true,
+  "show_debug_preview": false,
+  "hotkey": "<ctrl>+<alt>+a"
+}

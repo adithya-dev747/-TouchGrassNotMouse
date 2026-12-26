@@ -1,0 +1,204 @@
+"""Native Windows SendInput cursor/scroll injection and physical hardware activity monitor."""
+
+from __future__ import annotations
+
+import ctypes
+import threading
+import time
+from ctypes import wintypes
+from typing import Optional
+
+from pynput import keyboard, mouse
+
+INPUT_MOUSE = 0
+MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+MOUSEEVENTF_WHEEL = 0x0800
+MOUSEEVENTF_ABSOLUTE = 0x8000
+
+LLMHF_INJECTED = 0x00000001
+LLKHF_INJECTED = 0x00000010
+
+ULONG_PTR = ctypes.c_ulonglong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_ulong
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class _INPUT_UNION(ctypes.Union):
+    _fields_ = [("mi", MOUSEINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _anonymous_ = ("u",)
+    _fields_ = [
+        ("type", wintypes.DWORD),
+        ("u", _INPUT_UNION),
+    ]
+
+
+_user32 = ctypes.windll.user32
+
+
+def _send_mouse(flags: int, dx: int = 0, dy: int = 0, mouse_data: int = 0) -> None:
+    inp = INPUT(
+        type=INPUT_MOUSE,
+        mi=MOUSEINPUT(
+            dx=int(dx),
+            dy=int(dy),
+            mouseData=int(mouse_data) & 0xFFFFFFFF,
+            dwFlags=int(flags),
+            time=0,
+            dwExtraInfo=0x41495243,
+        ),
+    )
+    _user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
+class WindowsInput:
+    """Zero-dependency native Windows mouse/scroll controller with 120Hz smooth interpolation."""
+
+    def __init__(self) -> None:
+        self._left_held = False
+        self._lock = threading.Lock()
+        self._pending_x: float = 0.0
+        self._pending_y: float = 0.0
+        self._rem_x: float = 0.0
+        self._rem_y: float = 0.0
+        self._stop_interp = threading.Event()
+        self._interp_thread = threading.Thread(target=self._interp_loop, daemon=True)
+        self._interp_thread.start()
+
+    def _interp_loop(self) -> None:
+        """Distributes camera-frame cursor deltas smoothly at ~120 Hz with sub-pixel precision."""
+        while not self._stop_interp.is_set():
+            ix = 0
+            iy = 0
+            with self._lock:
+                if abs(self._pending_x) > 0.01 or abs(self._pending_y) > 0.01:
+                    # Emit 35% of remaining delta every ~8ms -> silky exponential glide with ~0 lag
+                    step_x = self._pending_x * 0.38
+                    step_y = self._pending_y * 0.38
+                    if abs(self._pending_x) < 0.8:
+                        step_x = self._pending_x
+                    if abs(self._pending_y) < 0.8:
+                        step_y = self._pending_y
+                    self._pending_x -= step_x
+                    self._pending_y -= step_y
+
+                    self._rem_x += step_x
+                    self._rem_y += step_y
+                    ix = int(self._rem_x)
+                    iy = int(self._rem_y)
+                    self._rem_x -= ix
+                    self._rem_y -= iy
+
+            if ix != 0 or iy != 0:
+                _send_mouse(MOUSEEVENTF_MOVE, dx=ix, dy=iy)
+            time.sleep(0.008)
+
+    def clear_motion(self) -> None:
+        """Instantly stop any in-flight interpolated cursor motion (e.g., on pinch/pause)."""
+        with self._lock:
+            self._pending_x = 0.0
+            self._pending_y = 0.0
+            self._rem_x = 0.0
+            self._rem_y = 0.0
+
+    def move_relative(self, dx: float, dy: float) -> None:
+        if dx == 0.0 and dy == 0.0:
+            return
+        with self._lock:
+            self._pending_x += dx
+            self._pending_y += dy
+
+    def move_absolute(self, norm_x: float, norm_y: float) -> None:
+        self.clear_motion()
+        nx = max(0.0, min(1.0, norm_x))
+        ny = max(0.0, min(1.0, norm_y))
+        abs_x = int(nx * 65535)
+        abs_y = int(ny * 65535)
+        _send_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, dx=abs_x, dy=abs_y)
+
+    def left_click(self) -> None:
+        self.clear_motion()
+        _send_mouse(MOUSEEVENTF_LEFTDOWN)
+        _send_mouse(MOUSEEVENTF_LEFTUP)
+
+    def left_down(self) -> None:
+        if not self._left_held:
+            self.clear_motion()
+            _send_mouse(MOUSEEVENTF_LEFTDOWN)
+            self._left_held = True
+
+    def left_up(self) -> None:
+        if self._left_held:
+            _send_mouse(MOUSEEVENTF_LEFTUP)
+            self._left_held = False
+
+    def release_all(self) -> None:
+        self.clear_motion()
+        if self._left_held:
+            _send_mouse(MOUSEEVENTF_LEFTUP)
+            self._left_held = False
+
+    def right_click(self) -> None:
+        _send_mouse(MOUSEEVENTF_RIGHTDOWN)
+        _send_mouse(MOUSEEVENTF_RIGHTUP)
+
+    def scroll(self, wheel_delta: int) -> None:
+        if wheel_delta == 0:
+            return
+        _send_mouse(MOUSEEVENTF_WHEEL, mouse_data=wheel_delta)
+
+
+class HardwareActivityMonitor:
+    """Detects physical (non-injected) mouse, trackpad, and keyboard usage."""
+
+    def __init__(self) -> None:
+        self.last_hardware_ts: float = 0.0
+        self._mouse_listener: Optional[mouse.Listener] = None
+        self._key_listener: Optional[keyboard.Listener] = None
+
+    def _mouse_filter(self, msg, data) -> bool:
+        if not (getattr(data, "flags", 0) & LLMHF_INJECTED):
+            self.last_hardware_ts = time.monotonic()
+        return True
+
+    def _key_filter(self, msg, data) -> bool:
+        if not (getattr(data, "flags", 0) & LLKHF_INJECTED):
+            self.last_hardware_ts = time.monotonic()
+        return True
+
+    def start(self) -> None:
+        self._mouse_listener = mouse.Listener(win32_event_filter=self._mouse_filter)
+        self._key_listener = keyboard.Listener(win32_event_filter=self._key_filter)
+        self._mouse_listener.daemon = True
+        self._key_listener.daemon = True
+        self._mouse_listener.start()
+        self._key_listener.start()
+
+    def stop(self) -> None:
+        if self._mouse_listener:
+            self._mouse_listener.stop()
+            self._mouse_listener = None
+        if self._key_listener:
+            self._key_listener.stop()
+            self._key_listener = None
+
+    def seconds_since_hardware_input(self, now: Optional[float] = None) -> float:
+        if self.last_hardware_ts == 0.0:
+            return float("inf")
+        t = time.monotonic() if now is None else now
+        return max(0.0, t - self.last_hardware_ts)
