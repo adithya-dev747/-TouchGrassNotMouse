@@ -169,28 +169,42 @@ def _load_segmented_helmet():
 
 
 def _compute_full_helmet_quad(face_landmarks, w: int, h: int) -> np.ndarray:
-    """Compute 4-point 3D perspective quad that fully encloses the head & hair."""
+    """Compute a rigid, distortion-free 3D-oriented rectangle [top, right, bottom, left].
+
+    Uses head center, inter-ocular roll angle, and rigid aspect ratio with clamped
+    yaw foreshortening so turning left/right/up/down NEVER stretches or explodes the helmet!
+    """
     lm = face_landmarks.landmark
     forehead = np.array([lm[10].x * w, lm[10].y * h], dtype=np.float32)
     chin = np.array([lm[152].x * w, lm[152].y * h], dtype=np.float32)
+    left_eye = np.array([lm[33].x * w, lm[33].y * h], dtype=np.float32)
+    right_eye = np.array([lm[263].x * w, lm[263].y * h], dtype=np.float32)
     left_cheek = np.array([lm[234].x * w, lm[234].y * h], dtype=np.float32)
     right_cheek = np.array([lm[454].x * w, lm[454].y * h], dtype=np.float32)
 
-    up_vec = forehead - chin
-    side_vec = right_cheek - left_cheek
+    # Rigid head height & roll angle from forehead->chin axis
+    axis_y = chin - forehead
+    face_h = max(float(np.linalg.norm(axis_y)), 20.0)
+    uy = axis_y / face_h                   # unit vector pointing DOWN along face
+    ux = np.array([uy[1], -uy[0]], dtype=np.float32)  # exact perpendicular RIGHT unit vector
+    if float(np.dot(ux, right_eye - left_eye)) < 0:
+        ux = -ux
 
-    top_pt = forehead + up_vec * 0.46
-    bot_pt = chin - up_vec * 0.10
-    left_pt = left_cheek - side_vec * 0.22
-    right_pt = right_cheek + side_vec * 0.22
+    # Rigid helmet dimensions (matches 336x512 aspect ratio = 0.656, slight clamped yaw squeeze)
+    helmet_h = face_h * 1.56
+    raw_cheek_w = float(np.linalg.norm(right_cheek - left_cheek))
+    yaw_squeeze = max(0.78, min(1.05, raw_cheek_w / max(face_h * 0.82, 1.0)))
+    helmet_w = helmet_h * 0.68 * yaw_squeeze
 
-    eye_mid = np.array(
-        [0.5 * (lm[33].x + lm[263].x) * w, 0.5 * (lm[33].y + lm[263].y) * h],
-        dtype=np.float32,
-    )
-    quad_mid = 0.5 * (top_pt + bot_pt)
-    shift = (eye_mid - quad_mid) * 0.18
-    return np.array([top_pt + shift, right_pt + shift, bot_pt + shift, left_pt + shift], dtype=np.float32)
+    # Center anchored cleanly between eyes & nose so crown covers hair and chin covers jaw
+    eye_mid = 0.5 * (left_eye + right_eye)
+    center = eye_mid + uy * (helmet_h * 0.03)
+
+    top_pt = center - uy * (helmet_h * 0.50)
+    bot_pt = center + uy * (helmet_h * 0.50)
+    left_pt = center - ux * (helmet_w * 0.50)
+    right_pt = center + ux * (helmet_w * 0.50)
+    return np.array([top_pt, right_pt, bot_pt, left_pt], dtype=np.float32)
 
 
 def _piece_progress(elapsed: float, spec: ArmorPieceSpec) -> float:
