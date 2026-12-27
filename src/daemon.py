@@ -17,6 +17,7 @@ from .gestures import GestureEngine
 from .hud import StatusHUD
 from .ironman_audio import play_power_down_fx, play_suit_up_fx
 from .ironman_mask import draw_ironman_face_mask
+from .media_slides import MediaSlidesController
 from .owner_auth import OwnerAuthenticator, run_enrollment
 from .state_machine import AirState, AirStateMachine
 from .tray import AirTrayController
@@ -32,7 +33,8 @@ class AirControlDaemon:
         self.hw_monitor = HardwareActivityMonitor()
         self.auth = OwnerAuthenticator(config)
         self.gestures = GestureEngine(config, self.win_input)
-        self.sm = AirStateMachine(config, self.auth, self.gestures, self.hw_monitor)
+        self.media_ctrl = MediaSlidesController(config, self.win_input, self.gestures)
+        self.sm = AirStateMachine(config, self.auth, self.gestures, self.hw_monitor, media_ctrl=self.media_ctrl)
         self.hud = StatusHUD(visible=config.show_hud)
 
         self._stop_event = threading.Event()
@@ -54,6 +56,7 @@ class AirControlDaemon:
             on_toggle_camera=self.toggle_camera,
             on_set_mode=self.set_mode,
             on_set_cursor_mode=self.set_cursor_mode,
+            on_set_control_profile=self.set_control_profile,
             on_toggle_hud=self.toggle_hud,
             on_toggle_preview=self.toggle_preview,
             on_re_enroll=self.request_re_enroll,
@@ -87,6 +90,13 @@ class AirControlDaemon:
         self.gestures.reset_tracking()
         self.config.save()
         print(f"[AirControl] Cursor mode -> {cursor_mode}")
+
+    def set_control_profile(self, profile: str) -> None:
+        self.config.control_profile = profile
+        self.gestures.reset_tracking()
+        self.media_ctrl.reset()
+        self.config.save()
+        print(f"[AirControl] Control profile -> {profile}")
 
     def toggle_hud(self) -> None:
         self.config.show_hud = not self.config.show_hud

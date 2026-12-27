@@ -7,6 +7,7 @@ from enum import Enum
 
 from .config import Config
 from .gestures import GestureEngine
+from .media_slides import MediaSlidesController
 from .owner_auth import OwnerAuthenticator
 from .win_input import HardwareActivityMonitor
 
@@ -37,11 +38,13 @@ class AirStateMachine:
         auth: OwnerAuthenticator,
         gestures: GestureEngine,
         hw_monitor: HardwareActivityMonitor,
+        media_ctrl: MediaSlidesController | None = None,
     ) -> None:
         self.config = config
         self.auth = auth
         self.gestures = gestures
         self.hw_monitor = hw_monitor
+        self.media_ctrl = media_ctrl
 
         self.state: AirState = AirState.LOCKED if config.owner_lock_enabled else AirState.SLEEPING
         self.gesture_label: str = "WAITING"
@@ -142,7 +145,10 @@ class AirStateMachine:
             return self.snapshot()
 
         if self.state == AirState.ACTIVE:
-            res = self.gestures.process_active(owner_hand, now)
+            if self.config.control_profile == "media_slides" and self.media_ctrl is not None:
+                res = self.media_ctrl.process(owner_hand, now)
+            else:
+                res = self.gestures.process_active(owner_hand, now)
             if res.pause_triggered:
                 self.state = AirState.PAUSED
                 self.gesture_label = "PAUSED"

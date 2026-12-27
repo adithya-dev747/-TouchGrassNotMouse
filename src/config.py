@@ -21,6 +21,7 @@ class Config:
 
     mode: str = "coexist"
     cursor_mode: str = "relative"
+    control_profile: str = "pointer"  # "pointer" or "media_slides"
 
     owner_lock_enabled: bool = True
     owner_verify_interval_sec: float = 2.0

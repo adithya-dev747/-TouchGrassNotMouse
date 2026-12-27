@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import sys
 
 from src.config import Config
 from src.daemon import AirControlDaemon
 from src.owner_auth import OwnerAuthenticator, run_enrollment
+
+ERROR_ALREADY_EXISTS = 183
+
+
+def _acquire_single_instance_mutex():
+    """Ensure only ONE AirControl process runs at a time so the webcam is never contested."""
+    handle = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\AirControl_SingleInstance_Mutex")
+    if ctypes.windll.kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
+        return None
+    return handle
 
 
 def main() -> int:
@@ -16,7 +27,13 @@ def main() -> int:
     parser.add_argument("--preview", action="store_true", help="Show debug camera preview window")
     parser.add_argument("--no-owner-lock", action="store_true", help="Disable owner face lock (testing only)")
     parser.add_argument("--hands-only", action="store_true", help="Start in AirControl-Only mode")
+    parser.add_argument("--media", action="store_true", help="Start in Lean-Back Media & Slides mode")
     args = parser.parse_args()
+
+    mutex = _acquire_single_instance_mutex()
+    if mutex is None:
+        print("[AirControl] Another AirControl instance is already running. Exiting cleanly.")
+        return 0
 
     config = Config.load()
     if args.preview:
@@ -25,6 +42,8 @@ def main() -> int:
         config.owner_lock_enabled = False
     if args.hands_only:
         config.mode = "hands_only"
+    if args.media:
+        config.control_profile = "media_slides"
 
     if args.enroll:
         ok = run_enrollment(config)

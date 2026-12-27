@@ -39,6 +39,7 @@ class AirTrayController:
         on_toggle_camera: Callable[[], None],
         on_set_mode: Callable[[str], None],
         on_set_cursor_mode: Callable[[str], None],
+        on_set_control_profile: Callable[[str], None],
         on_toggle_hud: Callable[[], None],
         on_toggle_preview: Callable[[], None],
         on_re_enroll: Callable[[], None],
@@ -48,6 +49,7 @@ class AirTrayController:
         self._on_toggle_camera = on_toggle_camera
         self._on_set_mode = on_set_mode
         self._on_set_cursor_mode = on_set_cursor_mode
+        self._on_set_control_profile = on_set_control_profile
         self._on_toggle_hud = on_toggle_hud
         self._on_toggle_preview = on_toggle_preview
         self._on_re_enroll = on_re_enroll
@@ -63,6 +65,19 @@ class AirTrayController:
                 "Toggle Camera ON/OFF (Ctrl+Alt+A)",
                 lambda icon, item: self._on_toggle_camera(),
                 default=True,
+            ),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(
+                "Profile: Pointer & Mouse",
+                lambda icon, item: self._on_set_control_profile("pointer"),
+                checked=lambda item: self.config.control_profile == "pointer",
+                radio=True,
+            ),
+            pystray.MenuItem(
+                "Profile: Media & Slides Remote",
+                lambda icon, item: self._on_set_control_profile("media_slides"),
+                checked=lambda item: self.config.control_profile == "media_slides",
+                radio=True,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(

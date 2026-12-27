@@ -30,11 +30,25 @@ See [FEATURES.md](FEATURES.md) for the full list of features, gestures, anti-mes
 
 ## Core Gestures (Summary)
 
+### Pointer & Mouse Profile (Default)
 | Gesture | Pose | Action |
 | :--- | :--- | :--- |
 | **Wake / Resume** | Open Palm (hold 0.5s) | Wakes AirControl |
 | **Pause / Rest** | Closed Fist (hold 0.6s) or lower hand | Pauses tracking safely |
-| **Move Cursor** | Index Finger Up (others curled) | Moves cursor |
+| **Move Cursor** | Index Finger Up (others curled) | Smooth 120Hz cursor movement |
 | **Left Click / Drag** | Index + Thumb Pinch | Quick = Click, Hold = Drag |
-| **Right Click** | Middle + Thumb Pinch (hold 0.2s) | Right Click |
-| **Smooth Scroll** | Index + Middle Up (move vertically) | Scroll Up / Down |
+| **Right Click** | Three Fingers Up (Index + Middle + Ring) | Right Click |
+| **Smooth Scroll** | Index + Middle Up (move vertically) | Anchor-joystick smooth scroll |
+
+### Lean-Back Media & Slides Remote Profile *(Tray → Profile: Media & Slides Remote, or `python run.py --media`)*
+| Gesture | Pose | YouTube | PowerPoint / Slides | Spotify / VLC |
+| :--- | :--- | :--- | :--- | :--- |
+| **Swipe Right** | Fast open-hand flick `→` | Skip **+10s** (`L`) | **Next Slide** (`→`) | **Next Track** |
+| **Swipe Left** | Fast open-hand flick `←` | Rewind **−10s** (`J`) | **Prev Slide** (`←`) | **Prev Track** |
+| **Open Palm Hold** | Hold steady `0.5s` | **Play / Pause** (`K`) | **Play / Pause** | **Play / Pause** |
+| **Two Fingers Up/Down** | `✌️` move up or down | **Volume + / −** | **Volume + / −** | **Volume + / −** |
+| **Three Fingers Hold** | Hold `0.35s` | **Fullscreen** (`F`) | **Mute** | **Mute** |
+| **Closed Fist** | Hold `0.6s` | Pause safely | Pause safely | Pause safely |
+
+### Easter Egg
+- Hold **Two Boxing Fists (`🥊🥊`)** for `0.5s` → Triggers the **7-Stage Iron Man Mark 85 Suit-Up** & J.A.R.V.I.S. Visor HUD!

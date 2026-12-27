@@ -7,6 +7,7 @@
 
   "mode": "coexist",
   "cursor_mode": "relative",
+  "control_profile": "pointer",
 
   "owner_lock_enabled": true,
   "owner_verify_interval_sec": 2.0,
