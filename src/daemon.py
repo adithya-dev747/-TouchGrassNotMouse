@@ -44,6 +44,7 @@ class AirControlDaemon:
         # Iron Man Mark 85 Suit-Up state (triggered by Two Boxing Fists)
         self._suit_active: bool = False
         self._suit_start_ts: float = 0.0
+        self._suit_hud_launched: bool = False
         self._suit_hud_proc: Optional[subprocess.Popen] = None
         self._two_fist_start: Optional[float] = None
         self._last_suit_toggle_ts: float = 0.0
@@ -130,8 +131,14 @@ class AirControlDaemon:
     def _engage_suit(self, now: float) -> None:
         self._suit_active = True
         self._suit_start_ts = now
+        self._suit_hud_launched = False
         play_suit_up_fx(with_voice=True)
-        print("[AirControl] J.A.R.V.I.S. // MARK 85 SUIT-UP ENGAGED!")
+        print("[AirControl] J.A.R.V.I.S. // MARK 85 7-STAGE SUIT-UP INITIATED!")
+
+    def _launch_jarvis_hud(self) -> None:
+        if self._suit_hud_launched:
+            return
+        self._suit_hud_launched = True
         try:
             self._suit_hud_proc = subprocess.Popen(
                 [sys.executable, "-m", "src.ironman_hud"],
@@ -146,6 +153,7 @@ class AirControlDaemon:
             play_power_down_fx()
             print("[AirControl] J.A.R.V.I.S. // MARK 85 DISENGAGED")
         self._suit_active = False
+        self._suit_hud_launched = False
         if self._suit_hud_proc is not None:
             try:
                 self._suit_hud_proc.terminate()
@@ -201,10 +209,10 @@ class AirControlDaemon:
     def _draw_debug(self, frame, snap, hand_results, face_results=None, now: float = 0.0) -> None:
         h, w = frame.shape[:2]
 
-        # Draw live 3D Iron Man Mark 85 Mask on face when Suited Up!
+        # Draw live 7-stage mechanical Iron Man Mark 85 helmet assembly on face when Suited Up!
         if self._suit_active and face_results and face_results.multi_face_landmarks:
-            suit_progress = min(1.0, (now - self._suit_start_ts) / 2.55)
-            draw_ironman_face_mask(frame, face_results.multi_face_landmarks[0], progress=suit_progress)
+            elapsed_suit = max(0.0, now - self._suit_start_ts)
+            draw_ironman_face_mask(frame, face_results.multi_face_landmarks[0], elapsed_sec=elapsed_suit)
 
         if self.auth.owner_box is not None and not self._suit_active:
             b = self.auth.owner_box
@@ -342,6 +350,9 @@ class AirControlDaemon:
 
                 # Check Two Boxing Fists for Iron Man / JARVIS Suit-Up
                 boxing_held = self._check_two_boxing_fists(hand_res, now)
+                # Boot fullscreen JARVIS HUD right when Stage 6 faceplate slams shut (4.25s)
+                if self._suit_active and not self._suit_hud_launched and (now - self._suit_start_ts) >= 4.25:
+                    self._launch_jarvis_hud()
 
                 snap = self.sm.step(frame, face_res, hand_res, now)
                 if boxing_held:
