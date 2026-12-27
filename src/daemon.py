@@ -10,9 +10,12 @@ import cv2
 import mediapipe as mp
 
 from .config import Config
+from .cursor_fx import CursorFX
 from .gestures import GestureEngine
 from .hud import StatusHUD
 from .owner_auth import OwnerAuthenticator, run_enrollment
+from .radial_hud import RadialMenuHUD
+from .settings_ui import SettingsWindow
 from .state_machine import AirState, AirStateMachine
 from .tray import AirTrayController
 from .win_input import HardwareActivityMonitor, WindowsInput
@@ -26,9 +29,14 @@ class AirControlDaemon:
         self.win_input = WindowsInput()
         self.hw_monitor = HardwareActivityMonitor()
         self.auth = OwnerAuthenticator(config)
-        self.gestures = GestureEngine(config, self.win_input)
+        self.radial_hud = RadialMenuHUD()
+        self.cursor_fx = CursorFX()
+        self.gestures = GestureEngine(
+            config, self.win_input, radial_hud=self.radial_hud, cursor_fx=self.cursor_fx
+        )
         self.sm = AirStateMachine(config, self.auth, self.gestures, self.hw_monitor)
         self.hud = StatusHUD(visible=config.show_hud)
+        self.settings_ui = SettingsWindow(config, on_apply=self.gestures.sync_filter_params)
 
         self._stop_event = threading.Event()
         self._camera_enabled = threading.Event()
@@ -43,6 +51,7 @@ class AirControlDaemon:
             on_set_cursor_mode=self.set_cursor_mode,
             on_toggle_hud=self.toggle_hud,
             on_toggle_preview=self.toggle_preview,
+            on_open_settings=self.settings_ui.open,
             on_re_enroll=self.request_re_enroll,
             on_quit=self.stop,
         )
@@ -89,6 +98,8 @@ class AirControlDaemon:
     def start(self) -> None:
         self.hw_monitor.start()
         self.hud.start()
+        self.radial_hud.start()
+        self.cursor_fx.start()
         self._stop_event.clear()
         self._worker_thread = threading.Thread(target=self._loop, daemon=True)
         self._worker_thread.start()
@@ -100,6 +111,8 @@ class AirControlDaemon:
         self.win_input.release_all()
         self.hw_monitor.stop()
         self.hud.stop()
+        self.radial_hud.stop()
+        self.cursor_fx.stop()
 
     def _open_camera(self) -> Optional[cv2.VideoCapture]:
         cap = cv2.VideoCapture(self.config.camera_index, cv2.CAP_DSHOW)

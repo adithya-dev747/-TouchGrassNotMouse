@@ -41,6 +41,7 @@ class AirTrayController:
         on_set_cursor_mode: Callable[[str], None],
         on_toggle_hud: Callable[[], None],
         on_toggle_preview: Callable[[], None],
+        on_open_settings: Callable[[], None],
         on_re_enroll: Callable[[], None],
         on_quit: Callable[[], None],
     ) -> None:
@@ -50,6 +51,7 @@ class AirTrayController:
         self._on_set_cursor_mode = on_set_cursor_mode
         self._on_toggle_hud = on_toggle_hud
         self._on_toggle_preview = on_toggle_preview
+        self._on_open_settings = on_open_settings
         self._on_re_enroll = on_re_enroll
         self._on_quit = on_quit
 
@@ -100,6 +102,10 @@ class AirTrayController:
                 "Debug Camera Preview",
                 lambda icon, item: self._on_toggle_preview(),
                 checked=lambda item: self.config.show_debug_preview,
+            ),
+            pystray.MenuItem(
+                "Settings & Live Tuning...",
+                lambda icon, item: self._on_open_settings(),
             ),
             pystray.MenuItem(
                 "Re-Enroll Owner Face...",

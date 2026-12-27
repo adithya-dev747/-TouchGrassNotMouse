@@ -90,12 +90,29 @@ class AirStateMachine:
             self.gestures.reset_tracking()
             self.gestures.reset_hold_timers()
             self.state = AirState.LOCKED
-            if not self.auth.is_enrolled:
-                self.gesture_label = "NOT ENROLLED"
+
+            # Path B: Secret 2-step finger unlock PIN (works even if lighting changed today)
+            multi_hands = hand_results.multi_hand_landmarks if hand_results else None
+            pin_hand = multi_hands[0] if multi_hands else None
+            pin_ok, pin_hint = self.gestures.check_unlock_pin(pin_hand, now)
+            if pin_ok:
+                self.auth.authorize_by_pin(multi_faces, now)
+                self.owner_verified = True
+                self._last_hand_seen_ts = now
+                self.gestures.reset_tracking()
+                self.state = AirState.ACTIVE
+                self.gesture_label = "PIN UNLOCKED"
+                return self.snapshot()
+
+            if pin_hint:
+                self.gesture_label = pin_hint
+            elif not self.auth.is_enrolled:
+                self.gesture_label = "NOT ENROLLED / PIN"
             elif self.auth.owner_box is not None and not self.auth.liveness_passed:
-                self.gesture_label = "BLINK TO UNLOCK"
+                self.gesture_label = "BLINK OR PIN"
             else:
-                self.gesture_label = "OWNER LOCKED"
+                seq = " -> ".join(self.config.unlock_pin_sequence)
+                self.gesture_label = f"LOCKED ({seq})"
             return self.snapshot()
 
         if self.state == AirState.LOCKED:
@@ -112,10 +129,12 @@ class AirStateMachine:
                 return self.snapshot()
 
         multi_hands = hand_results.multi_hand_landmarks if hand_results else None
-        owner_hand = self.auth.select_owner_hand(multi_hands)
+        owner_hands = self.auth.select_owner_hands(multi_hands)
+        owner_hand = owner_hands[0] if owner_hands else None
 
         if owner_hand is None:
             self.gestures.reset_hold_timers()
+            self.gestures.reset_zoom()
             if self.state == AirState.ACTIVE:
                 if (now - self._last_hand_seen_ts) >= self.config.idle_pause_sec:
                     self.gestures.reset_tracking()
@@ -130,6 +149,7 @@ class AirStateMachine:
         self._last_hand_seen_ts = now
 
         if self.state in (AirState.SLEEPING, AirState.PAUSED):
+            self.gestures.reset_zoom()
             woke, progress = self.gestures.check_wake_pose(owner_hand, now)
             if woke:
                 self.gestures.reset_tracking()
@@ -142,6 +162,15 @@ class AirStateMachine:
             return self.snapshot()
 
         if self.state == AirState.ACTIVE:
+            # Check Two-Hand Pinch-to-Zoom first when both owner hands are visible
+            if len(owner_hands) == 2:
+                zoom_res = self.gestures.process_two_hand_zoom(owner_hands[0], owner_hands[1], now)
+                if zoom_res is not None:
+                    self.gesture_label = zoom_res.label
+                    return self.snapshot()
+            else:
+                self.gestures.reset_zoom()
+
             res = self.gestures.process_active(owner_hand, now)
             if res.pause_triggered:
                 self.state = AirState.PAUSED

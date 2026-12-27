@@ -11,7 +11,17 @@ from typing import Optional
 from pynput import keyboard, mouse
 
 INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+KEYEVENTF_EXTENDEDKEY = 0x0001
+KEYEVENTF_KEYUP = 0x0002
 MOUSEEVENTF_MOVE = 0x0001
+
+_EXTENDED_VKS = {
+    0x25, 0x26, 0x27, 0x28,  # Arrow keys
+    0x5B, 0x5C,              # Left/Right Win
+    0xAD, 0xAE, 0xAF,        # Volume Mute/Down/Up
+    0xB0, 0xB1, 0xB2, 0xB3,  # Media Next/Prev/Stop/PlayPause
+}
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
 MOUSEEVENTF_RIGHTDOWN = 0x0008
@@ -36,8 +46,18 @@ class MOUSEINPUT(ctypes.Structure):
     ]
 
 
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
 class _INPUT_UNION(ctypes.Union):
-    _fields_ = [("mi", MOUSEINPUT)]
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
 
 
 class INPUT(ctypes.Structure):
@@ -49,6 +69,37 @@ class INPUT(ctypes.Structure):
 
 
 _user32 = ctypes.windll.user32
+
+
+def _send_key(vk: int, key_up: bool = False) -> None:
+    scan = _user32.MapVirtualKeyW(int(vk), 0)
+    flags = 0
+    if int(vk) in _EXTENDED_VKS:
+        flags |= KEYEVENTF_EXTENDEDKEY
+    if key_up:
+        flags |= KEYEVENTF_KEYUP
+    inp = INPUT(
+        type=INPUT_KEYBOARD,
+        ki=KEYBDINPUT(
+            wVk=int(vk),
+            wScan=int(scan),
+            dwFlags=flags,
+            time=0,
+            dwExtraInfo=0x41495243,
+        ),
+    )
+    _user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+
+def get_cursor_pos() -> tuple[int, int]:
+    pt = _POINT()
+    if _user32.GetCursorPos(ctypes.byref(pt)):
+        return int(pt.x), int(pt.y)
+    return 960, 540
 
 
 def _send_mouse(flags: int, dx: int = 0, dy: int = 0, mouse_data: int = 0) -> None:
@@ -161,6 +212,25 @@ class WindowsInput:
         if wheel_delta == 0:
             return
         _send_mouse(MOUSEEVENTF_WHEEL, mouse_data=wheel_delta)
+
+    def ctrl_scroll(self, wheel_delta: int) -> None:
+        """Universal Windows smooth zoom (Ctrl + Mouse Wheel)."""
+        if wheel_delta == 0:
+            return
+        _send_key(0x11, key_up=False)  # VK_CONTROL down
+        _send_mouse(MOUSEEVENTF_WHEEL, mouse_data=wheel_delta)
+        _send_key(0x11, key_up=True)   # VK_CONTROL up
+
+    def send_key_combo(self, vk_codes: list[int], repeat: int = 1) -> None:
+        """Press and release a Windows virtual-key chord (e.g., [VK_CONTROL, ord('C')])."""
+        for _ in range(max(1, repeat)):
+            for vk in vk_codes:
+                _send_key(vk, key_up=False)
+            time.sleep(0.035)
+            for vk in reversed(vk_codes):
+                _send_key(vk, key_up=True)
+            if repeat > 1:
+                time.sleep(0.025)
 
 
 class HardwareActivityMonitor:
