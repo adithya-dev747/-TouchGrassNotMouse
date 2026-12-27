@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+import subprocess
+import sys
 import threading
 import time
 from typing import Optional
@@ -9,9 +12,11 @@ from typing import Optional
 import cv2
 import mediapipe as mp
 
-from .config import Config
+from .config import Config, ROOT_DIR
 from .gestures import GestureEngine
 from .hud import StatusHUD
+from .ironman_audio import play_power_down_fx, play_suit_up_fx
+from .ironman_mask import draw_ironman_face_mask
 from .owner_auth import OwnerAuthenticator, run_enrollment
 from .state_machine import AirState, AirStateMachine
 from .tray import AirTrayController
@@ -36,6 +41,13 @@ class AirControlDaemon:
         self._enroll_requested = threading.Event()
         self._worker_thread: Optional[threading.Thread] = None
 
+        # Iron Man Mark 85 Suit-Up state (triggered by Two Boxing Fists)
+        self._suit_active: bool = False
+        self._suit_start_ts: float = 0.0
+        self._suit_hud_proc: Optional[subprocess.Popen] = None
+        self._two_fist_start: Optional[float] = None
+        self._last_suit_toggle_ts: float = 0.0
+
         self.tray = AirTrayController(
             config=config,
             on_toggle_camera=self.toggle_camera,
@@ -50,6 +62,7 @@ class AirControlDaemon:
     def toggle_camera(self) -> None:
         if self._camera_enabled.is_set():
             self._camera_enabled.clear()
+            self._disengage_suit(silent=True)
             self.sm.set_off()
             snap = self.sm.snapshot()
             self.hud.update(snap)
@@ -97,9 +110,72 @@ class AirControlDaemon:
 
     def stop(self) -> None:
         self._stop_event.set()
+        self._disengage_suit(silent=True)
         self.win_input.release_all()
         self.hw_monitor.stop()
         self.hud.stop()
+
+    @staticmethod
+    def _is_closed_fist(hand_landmarks) -> bool:
+        """Check if a hand is a closed boxing fist (all 4 fingers curled)."""
+        lm = hand_landmarks.landmark
+        wrist = lm[0]
+        for tip_i, pip_i in ((8, 6), (12, 10), (16, 14), (20, 18)):
+            d_tip = math.hypot(lm[tip_i].x - wrist.x, lm[tip_i].y - wrist.y)
+            d_pip = math.hypot(lm[pip_i].x - wrist.x, lm[pip_i].y - wrist.y)
+            if d_tip > d_pip * 1.06:
+                return False
+        return True
+
+    def _engage_suit(self, now: float) -> None:
+        self._suit_active = True
+        self._suit_start_ts = now
+        play_suit_up_fx(with_voice=True)
+        print("[AirControl] J.A.R.V.I.S. // MARK 85 SUIT-UP ENGAGED!")
+        try:
+            self._suit_hud_proc = subprocess.Popen(
+                [sys.executable, "-m", "src.ironman_hud"],
+                cwd=str(ROOT_DIR),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except Exception as exc:
+            print(f"[AirControl] Could not launch JARVIS HUD: {exc}")
+
+    def _disengage_suit(self, silent: bool = False) -> None:
+        if self._suit_active and not silent:
+            play_power_down_fx()
+            print("[AirControl] J.A.R.V.I.S. // MARK 85 DISENGAGED")
+        self._suit_active = False
+        if self._suit_hud_proc is not None:
+            try:
+                self._suit_hud_proc.terminate()
+            except Exception:
+                pass
+            self._suit_hud_proc = None
+
+    def _check_two_boxing_fists(self, hand_results, now: float) -> bool:
+        """Detect Two Boxing Fists held for 0.50s to toggle Iron Man Suit-Up."""
+        hands_list = hand_results.multi_hand_landmarks if hand_results else None
+        if (
+            hands_list
+            and len(hands_list) >= 2
+            and self._is_closed_fist(hands_list[0])
+            and self._is_closed_fist(hands_list[1])
+            and (now - self._last_suit_toggle_ts) > 2.5
+        ):
+            if self._two_fist_start is None:
+                self._two_fist_start = now
+            elif (now - self._two_fist_start) >= 0.50:
+                self._two_fist_start = None
+                self._last_suit_toggle_ts = now
+                if self._suit_active:
+                    self._disengage_suit()
+                else:
+                    self._engage_suit(now)
+                return True
+            return True
+        self._two_fist_start = None
+        return False
 
     def _open_camera(self) -> Optional[cv2.VideoCapture]:
         for backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
@@ -122,9 +198,15 @@ class AirControlDaemon:
             cap.release()
         return None
 
-    def _draw_debug(self, frame, snap, hand_results) -> None:
+    def _draw_debug(self, frame, snap, hand_results, face_results=None, now: float = 0.0) -> None:
         h, w = frame.shape[:2]
-        if self.auth.owner_box is not None:
+
+        # Draw live 3D Iron Man Mark 85 Mask on face when Suited Up!
+        if self._suit_active and face_results and face_results.multi_face_landmarks:
+            suit_progress = min(1.0, (now - self._suit_start_ts) / 0.85)
+            draw_ironman_face_mask(frame, face_results.multi_face_landmarks[0], progress=suit_progress)
+
+        if self.auth.owner_box is not None and not self._suit_active:
             b = self.auth.owner_box
             color = (0, 220, 120) if snap.owner_verified else (0, 180, 255)
             cv2.rectangle(frame, (int(b.x1 * w), int(b.y1 * h)), (int(b.x2 * w), int(b.y2 * h)), color, 2)
@@ -238,11 +320,17 @@ class AirControlDaemon:
                 rgb.flags.writeable = False
 
                 now = time.monotonic()
-                # Performance key: only run FaceMesh when LOCKED or every owner_verify_interval_sec
-                # Skipping FaceMesh on active frames cuts per-frame latency by ~70%!
-                need_face = self.config.owner_lock_enabled and (
-                    self.sm.state == AirState.LOCKED
-                    or (now - last_face_check_ts) >= self.config.owner_verify_interval_sec
+                # Performance key: only run FaceMesh when LOCKED, every owner_verify_interval_sec,
+                # OR smoothly on preview frames while Iron Man 3D Face Mask is active!
+                need_face = (
+                    (self._suit_active and self.config.show_debug_preview)
+                    or (
+                        self.config.owner_lock_enabled
+                        and (
+                            self.sm.state == AirState.LOCKED
+                            or (now - last_face_check_ts) >= self.config.owner_verify_interval_sec
+                        )
+                    )
                 )
                 if need_face:
                     face_res = face_mesh.process(rgb)
@@ -252,14 +340,19 @@ class AirControlDaemon:
 
                 hand_res = hands.process(rgb)
 
+                # Check Two Boxing Fists for Iron Man / JARVIS Suit-Up
+                boxing_held = self._check_two_boxing_fists(hand_res, now)
+
                 snap = self.sm.step(frame, face_res, hand_res, now)
+                if boxing_held:
+                    snap.gesture_label = "SUITING UP..." if not self._suit_active else "DISENGAGING SUIT..."
                 if snap != last_snap:
                     self.hud.update(snap)
                     self.tray.update_state(snap.state)
                     last_snap = snap
 
                 if self.config.show_debug_preview:
-                    self._draw_debug(frame, snap, hand_res)
+                    self._draw_debug(frame, snap, hand_res, face_res, now)
                     preview_open = True
                 elif preview_open:
                     cv2.destroyAllWindows()
