@@ -105,16 +105,28 @@ class AirControlDaemon:
         self.ui.stop()
 
     def _open_camera(self) -> Optional[cv2.VideoCapture]:
-        cap = cv2.VideoCapture(self.config.camera_index, cv2.CAP_DSHOW)
-        if not cap.isOpened():
-            cap = cv2.VideoCapture(self.config.camera_index)
-        if not cap.isOpened():
-            return None
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.config.camera_width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.config.camera_height)
-        cap.set(cv2.CAP_PROP_FPS, 60)
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        return cap
+        # Try DirectShow first, then MSMF/default if DirectShow returns black frames
+        for backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
+            cap = cv2.VideoCapture(self.config.camera_index, backend)
+            if not cap.isOpened():
+                cap.release()
+                continue
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.config.camera_width)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.config.camera_height)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+
+            # Warm up and verify camera actually produces a non-black image
+            valid = False
+            for _ in range(8):
+                ok, test_frame = cap.read()
+                if ok and test_frame is not None and float(test_frame.mean()) > 2.0:
+                    valid = True
+                    break
+                time.sleep(0.03)
+            if valid:
+                return cap
+            cap.release()
+        return None
 
     def _draw_debug(self, frame, snap, hand_results) -> None:
         h, w = frame.shape[:2]
@@ -166,7 +178,7 @@ class AirControlDaemon:
             (220, 230, 240),
             1,
         )
-        cv2.imshow("AirControl — Debug Preview", frame)
+        cv2.imshow("AirControl - Debug Preview", frame)
         cv2.waitKey(1)
 
     def _loop(self) -> None:
