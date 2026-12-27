@@ -87,32 +87,32 @@ def main() -> None:
 
         canvas.delete("all")
 
-        # --- PHASE 1 (0.0s -> 1.15s): Metallic Mark 85 Helmet Shutters Slam Shut & Fade ---
-        if elapsed < 1.15:
-            p = min(1.0, elapsed / 0.55)
+        # --- PHASE 1 (0.0s -> 1.10s): Sleek Dark-Metallic Visor Lock-In & Holographic Boot ---
+        if elapsed < 1.10:
+            p = min(1.0, elapsed / 0.50)
             eased = 1.0 - (1.0 - p) ** 3
-            shutter_h = int((h * 0.52) * eased)
-            if elapsed < 0.72:
-                # Top crimson + gold faceplate shutter slamming down
-                canvas.create_rectangle(0, 0, w, shutter_h, fill="#7F1D1D", outline="")
-                canvas.create_polygon(
-                    w * 0.22, 0, w * 0.78, 0, w * 0.70, shutter_h, w * 0.30, shutter_h,
-                    fill="#CA8A04", outline="#FACC15", width=2,
-                )
-                # Bottom chin armor slamming up
-                canvas.create_rectangle(0, h - shutter_h, w, h, fill="#7F1D1D", outline="")
-                canvas.create_polygon(
-                    w * 0.30, h - shutter_h, w * 0.70, h - shutter_h, w * 0.78, h, w * 0.22, h,
-                    fill="#991B1B", outline="#FACC15", width=2,
-                )
+            shutter_h = int((h * 0.50) * eased)
+            if elapsed < 0.62:
+                # Sleek dark titanium armor shutters with glowing cyan seam edge
+                canvas.create_rectangle(0, 0, w, shutter_h, fill="#0B1120", outline="")
+                canvas.create_line(0, shutter_h, w, shutter_h, fill="#38BDF8", width=3)
+                canvas.create_rectangle(0, h - shutter_h, w, h, fill="#0B1120", outline="")
+                canvas.create_line(0, h - shutter_h, w, h - shutter_h, fill="#38BDF8", width=3)
+                # Subtle crimson-gold accent bevel bars near edges
+                canvas.create_line(w * 0.25, shutter_h - 6, w * 0.75, shutter_h - 6, fill="#B91C1C", width=2)
+                canvas.create_line(w * 0.25, h - shutter_h + 6, w * 0.75, h - shutter_h + 6, fill="#B91C1C", width=2)
             else:
-                # Cyan holographic boot flash expanding outward
-                flash_p = (elapsed - 0.72) / 0.43
-                r = int(40 + flash_p * (w * 0.55))
-                canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#38BDF8", width=max(1, int(8 * (1 - flash_p))))
+                # Holographic cyan iris expansion + Mark 85 boot readout
+                flash_p = (elapsed - 0.62) / 0.48
+                for mult, col in ((0.45, "#38BDF8"), (0.30, "#0284C7"), (0.18, "#7DD3FC")):
+                    r = int(30 + flash_p * (w * mult))
+                    canvas.create_oval(
+                        cx - r, cy - r, cx + r, cy + r,
+                        outline=col, width=max(1, int(5 * (1.0 - flash_p))),
+                    )
                 canvas.create_text(
-                    cx, cy, text="J.A.R.V.I.S.  //  MARK 85 ONLINE",
-                    fill="#7DD3FC", font=("Consolas", 20, "bold"),
+                    cx, cy, text="J.A.R.V.I.S.  //  MARK LXXXV ONLINE",
+                    fill="#E0F2FE", font=("Consolas", 18, "bold"),
                 )
             root.after(20, tick)
             return

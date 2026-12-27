@@ -1,99 +1,184 @@
-"""Real-time 3D FaceMesh-anchored Iron Man Mark 85 helmet & faceplate renderer."""
+"""Photorealistic 3D perspective-warped Iron Man Mark 85 helmet & interlocking suit-up renderer."""
 
 from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Optional, Tuple
 
 import cv2
 import numpy as np
 
-# MediaPipe FaceMesh landmark polygons for realistic Mark 85 armor plates
-_HELMET_OUTER = [
-    10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
-    397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
-    172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
-]
-_GOLD_FACEPLATE = [
-    151, 337, 299, 333, 298, 301, 368, 264, 447, 366, 401, 435,
-    367, 364, 394, 395, 369, 396, 175, 171, 140, 170, 169, 135,
-    215, 177, 137, 227, 34, 139, 71, 68, 104, 69, 108,
-]
-_CHIN_PLATE = [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 435, 367, 175, 135, 215]
-_LEFT_EYE = [33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7]
-_RIGHT_EYE = [362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382]
-_BROW_LEFT = [70, 63, 105, 66, 107, 9]
-_BROW_RIGHT = [9, 336, 296, 334, 293, 300]
-_MOUTH_SLIT = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291]
+from .config import ROOT_DIR
+
+_HELMET_ASSET = ROOT_DIR / "assets" / "ironman_helmet.png"
+
+# Cached RGBA helmet texture & pre-split 3-piece interlocking armor plates
+_CACHED_RGBA: Optional[np.ndarray] = None
+_CACHED_PARTS: Optional[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = None
 
 
-def _pts(face_landmarks, indices, w: int, h: int, y_offset_px: float = 0.0) -> np.ndarray:
-    arr = [
-        [int(face_landmarks.landmark[i].x * w), int(face_landmarks.landmark[i].y * h + y_offset_px)]
-        for i in indices
-    ]
-    return np.array(arr, dtype=np.int32)
+def _load_helmet_assets() -> Optional[Tuple[np.ndarray, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]]:
+    global _CACHED_RGBA, _CACHED_PARTS
+    if _CACHED_RGBA is not None and _CACHED_PARTS is not None:
+        return _CACHED_RGBA, _CACHED_PARTS
+    if not _HELMET_ASSET.exists():
+        return None
+
+    rgba = cv2.imread(str(_HELMET_ASSET), cv2.IMREAD_UNCHANGED)
+    if rgba is None or rgba.shape[2] != 4:
+        return None
+
+    h, w = rgba.shape[:2]
+
+    # Split photorealistic helmet into 4 interlocking mechanical zones for cinematic suit-up:
+    # 1. Left cheek/temple shell   2. Right cheek/temple shell
+    # 3. Lower jaw/chin guard      4. Central gold-titanium faceplate + crown
+    yy, xx = np.mgrid[0:h, 0:w]
+    nx = xx / float(w)
+    ny = yy / float(h)
+
+    left_mask = (nx < 0.24) & (ny >= 0.22) & (ny <= 0.82)
+    right_mask = (nx > 0.76) & (ny >= 0.22) & (ny <= 0.82)
+    jaw_mask = (ny > 0.76) & (~left_mask) & (~right_mask)
+    faceplate_mask = (~left_mask) & (~right_mask) & (~jaw_mask)
+
+    def _mask_rgba(mask: np.ndarray) -> np.ndarray:
+        out = rgba.copy()
+        out[:, :, 3] = np.where(mask, rgba[:, :, 3], 0)
+        return out
+
+    _CACHED_RGBA = rgba
+    _CACHED_PARTS = (
+        _mask_rgba(left_mask),
+        _mask_rgba(right_mask),
+        _mask_rgba(jaw_mask),
+        _mask_rgba(faceplate_mask),
+    )
+    return _CACHED_RGBA, _CACHED_PARTS
+
+
+def _alpha_blend(dst_bgr: np.ndarray, src_rgba: np.ndarray, opacity: float = 1.0) -> None:
+    alpha = (src_rgba[:, :, 3].astype(np.float32) / 255.0) * opacity
+    if float(alpha.max()) < 0.01:
+        return
+    a3 = alpha[:, :, None]
+    dst_bgr[:] = np.clip(
+        src_rgba[:, :, :3].astype(np.float32) * a3 + dst_bgr.astype(np.float32) * (1.0 - a3),
+        0,
+        255,
+    ).astype(np.uint8)
+
+
+def _compute_face_quad(face_landmarks, w: int, h: int) -> np.ndarray:
+    """Compute 4-point 3D perspective destination quad [top, right, bottom, left] on user's head."""
+    lm = face_landmarks.landmark
+    forehead = np.array([lm[10].x * w, lm[10].y * h], dtype=np.float32)
+    chin = np.array([lm[152].x * w, lm[152].y * h], dtype=np.float32)
+    left_cheek = np.array([lm[234].x * w, lm[234].y * h], dtype=np.float32)
+    right_cheek = np.array([lm[454].x * w, lm[454].y * h], dtype=np.float32)
+
+    # Expand quad slightly around the face to give realistic armored helmet thickness
+    center = 0.25 * (forehead + chin + left_cheek + right_cheek)
+    up_vec = forehead - chin
+    side_vec = right_cheek - left_cheek
+
+    top_pt = forehead + up_vec * 0.22
+    bot_pt = chin - up_vec * 0.09
+    left_pt = left_cheek - side_vec * 0.14
+    right_pt = right_cheek + side_vec * 0.14
+
+    # Slight recentering so eyes sit right on the helmet's eye slits (y ≈ 0.485)
+    eye_mid = np.array(
+        [0.5 * (lm[33].x + lm[263].x) * w, 0.5 * (lm[33].y + lm[263].y) * h],
+        dtype=np.float32,
+    )
+    quad_mid = 0.5 * (top_pt + bot_pt)
+    shift = (eye_mid - quad_mid) * 0.35
+    return np.array([top_pt + shift, right_pt + shift, bot_pt + shift, left_pt + shift], dtype=np.float32)
+
+
+def _warp_and_blend(
+    frame: np.ndarray,
+    part_rgba: np.ndarray,
+    src_quad: np.ndarray,
+    dst_quad: np.ndarray,
+    offset_xy: Tuple[float, float] = (0.0, 0.0),
+    opacity: float = 1.0,
+) -> None:
+    if opacity <= 0.01:
+        return
+    h, w = frame.shape[:2]
+    shifted_dst = dst_quad + np.array([offset_xy[0], offset_xy[1]], dtype=np.float32)
+    M = cv2.getPerspectiveTransform(src_quad, shifted_dst)
+    warped = cv2.warpPerspective(
+        part_rgba,
+        M,
+        (w, h),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(0, 0, 0, 0),
+    )
+    _alpha_blend(frame, warped, opacity=opacity)
 
 
 def draw_ironman_face_mask(frame: np.ndarray, face_landmarks, progress: float = 1.0) -> None:
-    """Overlay a metallic crimson-and-gold Mark 85 helmet onto the tracked face.
+    """Warp the photorealistic 3D Mark 85 helmet onto the tracked face with interlocking suit-up."""
+    loaded = _load_helmet_assets()
+    if loaded is None:
+        return
+    full_rgba, (left_shell, right_shell, jaw_guard, faceplate) = loaded
+    th, tw = full_rgba.shape[:2]
 
-    progress: 0.0 -> 1.0 animates the gold faceplate slamming down into place!
-    """
-    h, w = frame.shape[:2]
+    # Source reference quad on the 362x512 helmet texture: [top, right, bottom, left]
+    src_quad = np.array(
+        [
+            [tw * 0.50, th * 0.02],
+            [tw * 0.98, th * 0.50],
+            [tw * 0.50, th * 0.98],
+            [tw * 0.02, th * 0.50],
+        ],
+        dtype=np.float32,
+    )
+    dst_quad = _compute_face_quad(face_landmarks, frame.shape[1], frame.shape[0])
+    head_w = float(np.linalg.norm(dst_quad[1] - dst_quad[3]))
+    head_h = float(np.linalg.norm(dst_quad[2] - dst_quad[0]))
+
     p = max(0.0, min(1.0, progress))
-    # Smooth ease-out cubic for faceplate drop
-    eased = 1.0 - (1.0 - p) ** 3
 
-    overlay = frame.copy()
+    if p >= 0.99:
+        # Fully locked in: single ultra-fast perspective warp of complete photorealistic helmet
+        _warp_and_blend(frame, full_rgba, src_quad, dst_quad, opacity=1.0)
+        return
 
-    # 1. Outer Crimson Titanium Helmet Shell (slight scale expansion around face centroid)
-    outer = _pts(face_landmarks, _HELMET_OUTER, w, h)
-    cx, cy = np.mean(outer, axis=0)
-    expanded_outer = np.round((outer - [cx, cy]) * np.array([1.14, 1.18]) + [cx, cy]).astype(np.int32)
-    cv2.fillPoly(overlay, [expanded_outer], (22, 22, 165))  # Deep metallic crimson (BGR)
-    cv2.polylines(overlay, [expanded_outer], True, (35, 35, 220), 2, cv2.LINE_AA)
+    # Cinematic 4-piece interlocking armor assembly (0.0 -> 0.99):
+    def ease_out(v: float) -> float:
+        c = max(0.0, min(1.0, v))
+        return 1.0 - (1.0 - c) ** 3
 
-    # 2. Sliding Gold-Titanium Faceplate (animates down from forehead during suit-up)
-    face_h = float(np.max(outer[:, 1]) - np.min(outer[:, 1]))
-    drop_offset = -(1.0 - eased) * face_h * 0.85
+    # 1. Left & Right side shells snap inward (0.0 -> 0.45)
+    side_p = ease_out(p / 0.45)
+    side_shift = (1.0 - side_p) * head_w * 0.75
+    _warp_and_blend(frame, left_shell, src_quad, dst_quad, offset_xy=(-side_shift, 0.0), opacity=min(1.0, side_p * 1.4))
+    _warp_and_blend(frame, right_shell, src_quad, dst_quad, offset_xy=(side_shift, 0.0), opacity=min(1.0, side_p * 1.4))
 
-    gold_poly = _pts(face_landmarks, _GOLD_FACEPLATE, w, h, y_offset_px=drop_offset)
-    cv2.fillPoly(overlay, [gold_poly], (42, 180, 232))  # Rich metallic gold (BGR)
-    cv2.polylines(overlay, [gold_poly], True, (25, 110, 165), 2, cv2.LINE_AA)
+    # 2. Jaw/Chin guard slides up and locks (0.18 -> 0.62)
+    if p > 0.18:
+        jaw_p = ease_out((p - 0.18) / 0.44)
+        jaw_shift = (1.0 - jaw_p) * head_h * 0.65
+        _warp_and_blend(frame, jaw_guard, src_quad, dst_quad, offset_xy=(0.0, jaw_shift), opacity=min(1.0, jaw_p * 1.5))
 
-    # Subtle metallic highlight sheen across the upper faceplate
-    sheen = frame.copy()
-    cv2.fillPoly(sheen, [gold_poly], (130, 235, 255))
-    cv2.addWeighted(sheen, 0.14 * eased, overlay, 1.0 - 0.14 * eased, 0, overlay)
+    # 3. Iconic Gold-Titanium Faceplate slams down from above (0.32 -> 0.85)
+    if p > 0.32:
+        fp_p = ease_out((p - 0.32) / 0.53)
+        fp_shift = -(1.0 - fp_p) * head_h * 0.95
+        _warp_and_blend(frame, faceplate, src_quad, dst_quad, offset_xy=(0.0, fp_shift), opacity=min(1.0, fp_p * 1.6))
 
-    # 3. Crimson Chin Guard & Armor Seam Lines
-    chin_poly = _pts(face_landmarks, _CHIN_PLATE, w, h, y_offset_px=drop_offset * 0.5)
-    cv2.fillPoly(overlay, [chin_poly], (24, 28, 175))
-    cv2.polylines(overlay, [chin_poly], True, (18, 18, 95), 2, cv2.LINE_AA)
-
-    # Mechanical armor brow & jaw contour lines
-    brow_l = _pts(face_landmarks, _BROW_LEFT, w, h, y_offset_px=drop_offset)
-    brow_r = _pts(face_landmarks, _BROW_RIGHT, w, h, y_offset_px=drop_offset)
-    mouth_slit = _pts(face_landmarks, _MOUTH_SLIT, w, h, y_offset_px=drop_offset)
-    cv2.polylines(overlay, [brow_l], False, (18, 25, 70), 2, cv2.LINE_AA)
-    cv2.polylines(overlay, [brow_r], False, (18, 25, 70), 2, cv2.LINE_AA)
-    cv2.polylines(overlay, [mouth_slit], False, (20, 30, 80), 2, cv2.LINE_AA)
-
-    # Blend armor onto frame cleanly
-    cv2.addWeighted(overlay, 0.88, frame, 0.12, 0, frame)
-
-    # 4. Glowing Cyan Arc-Powered Eye Slits (power on once faceplate locks > 60%)
-    if eased > 0.55:
-        glow_alpha = min(1.0, (eased - 0.55) / 0.45)
-        eye_l = _pts(face_landmarks, _LEFT_EYE, w, h, y_offset_px=drop_offset)
-        eye_r = _pts(face_landmarks, _RIGHT_EYE, w, h, y_offset_px=drop_offset)
-
-        # Outer cyan bloom
-        bloom = np.zeros_like(frame)
-        cv2.fillPoly(bloom, [eye_l, eye_r], (255, 230, 90))
-        bloom = cv2.GaussianBlur(bloom, (21, 21), 0)
-        cv2.addWeighted(frame, 1.0, bloom, 0.95 * glow_alpha, 0, frame)
-
-        # Bright white-cyan core inside eye slits
-        core = frame.copy()
-        cv2.fillPoly(core, [eye_l, eye_r], (255, 252, 220))
-        cv2.polylines(core, [eye_l, eye_r], True, (255, 220, 60), 1, cv2.LINE_AA)
-        cv2.addWeighted(core, 0.92 * glow_alpha, frame, 1.0 - 0.92 * glow_alpha, 0, frame)
+    # 4. Cyan arc-reactor seam flash right as faceplate locks (0.82 -> 0.99)
+    if p > 0.82:
+        flash = math.sin(((p - 0.82) / 0.17) * math.pi)
+        center_pt = tuple(np.mean(dst_quad, axis=0).astype(int))
+        glow = np.zeros_like(frame)
+        cv2.circle(glow, center_pt, int(head_w * 0.55), (255, 225, 90), -1)
+        glow = cv2.GaussianBlur(glow, (51, 51), 0)
+        cv2.addWeighted(frame, 1.0, glow, 0.45 * flash, 0, frame)
