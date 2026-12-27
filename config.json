@@ -13,9 +13,9 @@
   "owner_similarity_threshold": 0.78,
   "owner_absent_lock_sec": 3.0,
   "owner_hand_bind_margin": 0.55,
-  "owner_liveness_required": true,
+  "owner_liveness_required": false,
   "gesture_pin_enabled": true,
-  "unlock_pin_sequence": ["THUMBS_UP", "PEACE"],
+  "unlock_pin_sequence": ["THUMBS_UP"],
   "unlock_pin_hold_sec": 0.35,
   "unlock_pin_timeout_sec": 4.5,
 

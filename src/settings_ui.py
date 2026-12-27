@@ -170,21 +170,16 @@ class SettingsWindow:
 
             pin_row = tk.Frame(root, bg="#0F172A")
             pin_row.pack(fill="x", padx=20, pady=6)
-            tk.Label(pin_row, text="Secret Unlock PIN:", bg="#0F172A", fg="#E2E8F0", font=("Segoe UI", 9)).pack(side="left")
+            tk.Label(pin_row, text="Unlock Gesture:", bg="#0F172A", fg="#E2E8F0", font=("Segoe UI", 9)).pack(side="left")
 
-            seq = self.config.unlock_pin_sequence if len(self.config.unlock_pin_sequence) >= 2 else ["THUMBS_UP", "PEACE"]
+            seq = self.config.unlock_pin_sequence if self.config.unlock_pin_sequence else ["THUMBS_UP"]
             pin1 = tk.StringVar(value=seq[0])
-            pin2 = tk.StringVar(value=seq[1])
 
             def _update_pin(_=None) -> None:
-                self.config.unlock_pin_sequence = [pin1.get(), pin2.get()]
+                self.config.unlock_pin_sequence = [pin1.get()]
                 self.on_apply()
 
-            cb2 = ttk.Combobox(pin_row, textvariable=pin2, values=_PIN_POSES, state="readonly", width=11)
-            cb2.pack(side="right")
-            cb2.bind("<<ComboboxSelected>>", _update_pin)
-            tk.Label(pin_row, text=" -> ", bg="#0F172A", fg="#38BDF8", font=("Segoe UI", 9, "bold")).pack(side="right")
-            cb1 = ttk.Combobox(pin_row, textvariable=pin1, values=_PIN_POSES, state="readonly", width=11)
+            cb1 = ttk.Combobox(pin_row, textvariable=pin1, values=_PIN_POSES, state="readonly", width=13)
             cb1.pack(side="right")
             cb1.bind("<<ComboboxSelected>>", _update_pin)
 

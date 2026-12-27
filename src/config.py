@@ -28,9 +28,9 @@ class Config:
     owner_similarity_threshold: float = 0.78
     owner_absent_lock_sec: float = 3.0
     owner_hand_bind_margin: float = 0.55
-    owner_liveness_required: bool = True
+    owner_liveness_required: bool = False
     gesture_pin_enabled: bool = True
-    unlock_pin_sequence: List[str] = field(default_factory=lambda: ["THUMBS_UP", "PEACE"])
+    unlock_pin_sequence: List[str] = field(default_factory=lambda: ["THUMBS_UP"])
     unlock_pin_hold_sec: float = 0.35
     unlock_pin_timeout_sec: float = 4.5
 
