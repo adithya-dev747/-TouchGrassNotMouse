@@ -193,10 +193,6 @@ def main() -> None:
             canvas.create_line(x_tick, 28, x_tick, 28 + tick_h, fill="#38BDF8", width=1)
         canvas.create_text(cx, 48, text="2 FISTS TO DISENGAGE SUIT", fill="#38BDF8", font=("Consolas", 8))
 
-        # Subtle scanning line sweeping vertically
-        scan_y = int((elapsed * 90.0) % h)
-        canvas.create_line(80, scan_y, w - 80, scan_y, fill="#0369A1", width=1)
-
         root.after(30, tick)
 
     root.after(15, tick)

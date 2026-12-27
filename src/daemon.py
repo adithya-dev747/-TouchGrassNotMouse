@@ -203,7 +203,7 @@ class AirControlDaemon:
 
         # Draw live 3D Iron Man Mark 85 Mask on face when Suited Up!
         if self._suit_active and face_results and face_results.multi_face_landmarks:
-            suit_progress = min(1.0, (now - self._suit_start_ts) / 0.85)
+            suit_progress = min(1.0, (now - self._suit_start_ts) / 2.55)
             draw_ironman_face_mask(frame, face_results.multi_face_landmarks[0], progress=suit_progress)
 
         if self.auth.owner_box is not None and not self._suit_active:
