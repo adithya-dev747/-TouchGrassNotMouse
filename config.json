@@ -10,14 +10,10 @@
 
   "owner_lock_enabled": true,
   "owner_verify_interval_sec": 2.0,
-  "owner_similarity_threshold": 0.78,
+  "owner_similarity_threshold": 0.85,
   "owner_absent_lock_sec": 3.0,
   "owner_hand_bind_margin": 0.55,
-  "owner_liveness_required": false,
-  "gesture_pin_enabled": true,
-  "unlock_pin_sequence": ["THUMBS_UP"],
-  "unlock_pin_hold_sec": 0.35,
-  "unlock_pin_timeout_sec": 4.5,
+  "owner_liveness_required": true,
 
   "hardware_override_sleep_sec": 2.0,
   "idle_pause_sec": 2.5,

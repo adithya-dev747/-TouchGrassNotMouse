@@ -63,7 +63,6 @@ class OwnerAuthenticator:
         self._last_verify_ts: float = 0.0
         self._last_owner_seen_ts: float = 0.0
         self._liveness_passed: bool = False
-        self._pin_unlocked: bool = False
         self._ear_min_seen: float = 1.0
         self._ear_max_seen: float = 0.0
         self._nose_x_history: List[float] = []
@@ -108,26 +107,9 @@ class OwnerAuthenticator:
         self._owner_box = None
         self._other_faces = []
         self._liveness_passed = not self.config.owner_liveness_required
-        self._pin_unlocked = False
         self._ear_min_seen = 1.0
         self._ear_max_seen = 0.0
         self._nose_x_history.clear()
-
-    def authorize_by_pin(self, multi_face_landmarks, now: float) -> None:
-        """Unlock session via secret finger PIN and bind foreground face as owner for this session."""
-        self._pin_unlocked = True
-        self._liveness_passed = True
-        self._last_owner_seen_ts = now
-        self._last_verify_ts = now
-        if multi_face_landmarks:
-            boxes = [self._extract_face_box(fl) for fl in multi_face_landmarks]
-            # Pick the largest (closest foreground) face as the owner
-            best_idx = max(range(len(boxes)), key=lambda i: boxes[i].width * boxes[i].height)
-            best_box = boxes[best_idx]
-            best_box.is_owner = True
-            best_box.similarity = 1.0
-            self._owner_box = best_box
-            self._other_faces = [b for i, b in enumerate(boxes) if i != best_idx]
 
     @staticmethod
     def _extract_geo_vector(face_landmarks) -> np.ndarray:
@@ -219,8 +201,7 @@ class OwnerAuthenticator:
             return 0.0
         geo_sim = float(np.dot(geo, self._geo_template))
         patch_sim = float(np.dot(patch, self._patch_template))
-        # Prioritize lighting-invariant 3D facial geometry (72%) + appearance (28%)
-        return 0.72 * geo_sim + 0.28 * max(0.0, patch_sim)
+        return 0.55 * geo_sim + 0.45 * max(0.0, patch_sim)
 
     def update(
         self,
@@ -231,30 +212,6 @@ class OwnerAuthenticator:
     ) -> bool:
         if not self.config.owner_lock_enabled:
             return True
-
-        # If unlocked via secret finger PIN, stay unlocked while owner remains present
-        if self._pin_unlocked:
-            if not multi_face_landmarks:
-                if (now - self._last_owner_seen_ts) > self.config.owner_absent_lock_sec:
-                    self.reset_session()
-                    return False
-                return True
-            boxes = [self._extract_face_box(fl) for fl in multi_face_landmarks]
-            if self._owner_box is not None:
-                best_idx = min(
-                    range(len(boxes)),
-                    key=lambda i: math.hypot(boxes[i].cx - self._owner_box.cx, boxes[i].cy - self._owner_box.cy),
-                )
-            else:
-                best_idx = max(range(len(boxes)), key=lambda i: boxes[i].width * boxes[i].height)
-            best_box = boxes[best_idx]
-            best_box.is_owner = True
-            best_box.similarity = 1.0
-            self._owner_box = best_box
-            self._other_faces = [b for i, b in enumerate(boxes) if i != best_idx]
-            self._last_owner_seen_ts = now
-            return True
-
         if not self.is_enrolled:
             return False
 
@@ -322,23 +279,24 @@ class OwnerAuthenticator:
 
         return self._owner_box is not None and self._liveness_passed
 
-    def select_owner_hands(self, multi_hand_landmarks) -> List[object]:
-        """Return up to 2 hands spatially bound to the verified owner, sorted closest first."""
+    def select_owner_hand(self, multi_hand_landmarks) -> Optional[object]:
         if not multi_hand_landmarks:
-            return []
+            return None
         if not self.config.owner_lock_enabled or self._owner_box is None:
-            return list(multi_hand_landmarks[:2])
+            return multi_hand_landmarks[0]
 
         owner = self._owner_box
         margin = self.config.owner_hand_bind_margin
 
-        zone_half_w = max(owner.width * (2.0 + margin), 0.34)
+        zone_half_w = max(owner.width * (1.8 + margin), 0.28)
         zone_x1 = owner.cx - zone_half_w
         zone_x2 = owner.cx + zone_half_w
-        zone_y1 = owner.y1 - owner.height * 0.45
+        zone_y1 = owner.y1 - owner.height * 0.4
         zone_y2 = 1.05
 
-        candidates = []
+        best_hand = None
+        best_dist = float("inf")
+
         for hand in multi_hand_landmarks:
             wrist = hand.landmark[0]
             mcp = hand.landmark[9]
@@ -359,14 +317,11 @@ class OwnerAuthenticator:
             if belongs_to_other:
                 continue
 
-            candidates.append((dist_owner, hand))
+            if dist_owner < best_dist:
+                best_dist = dist_owner
+                best_hand = hand
 
-        candidates.sort(key=lambda item: item[0])
-        return [h for _, h in candidates[:2]]
-
-    def select_owner_hand(self, multi_hand_landmarks) -> Optional[object]:
-        hands = self.select_owner_hands(multi_hand_landmarks)
-        return hands[0] if hands else None
+        return best_hand
 
 
 def run_enrollment(config: Config, profile_path: Path = DEFAULT_OWNER_PROFILE_PATH) -> bool:

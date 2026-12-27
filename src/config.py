@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import List
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = ROOT_DIR / "config.json"
@@ -25,14 +24,10 @@ class Config:
 
     owner_lock_enabled: bool = True
     owner_verify_interval_sec: float = 2.0
-    owner_similarity_threshold: float = 0.78
+    owner_similarity_threshold: float = 0.85
     owner_absent_lock_sec: float = 3.0
     owner_hand_bind_margin: float = 0.55
-    owner_liveness_required: bool = False
-    gesture_pin_enabled: bool = True
-    unlock_pin_sequence: List[str] = field(default_factory=lambda: ["THUMBS_UP"])
-    unlock_pin_hold_sec: float = 0.35
-    unlock_pin_timeout_sec: float = 4.5
+    owner_liveness_required: bool = True
 
     hardware_override_sleep_sec: float = 2.0
     idle_pause_sec: float = 2.5

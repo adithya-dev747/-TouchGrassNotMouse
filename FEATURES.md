@@ -12,8 +12,7 @@ Only **you** can control your laptop via gestures. Bystanders, friends, or peopl
 - **5-Second Face Enrollment:** Captures your local face embedding (saved locally in `data/owner_profile.npz`; no cloud, no raw photos stored).
 - **Periodic Face Verification + Liveness:** Verifies your identity on wake (with simple anti-photo motion/blink liveness) and re-checks every 1–2 seconds in the background to keep CPU usage low.
 - **Spatial Hand-to-Owner Binding:** Even if someone stands behind you or sits next to you while your face is in frame, AirControl only tracks the hand spatially anchored to **your** face/torso bounding region and foreground depth.
-- **Secret 2-Step Finger Unlock PIN (Works Alongside Face Lock):** If room lighting changes or you're wearing glasses, show your secret 2-step finger sequence (**`THUMBS_UP` → `PEACE`**, customizable in `config.json`) while `LOCKED` to unlock and turn AirControl straight ON while binding your current face box for bystander protection.
-- **Auto-Lock on Step-Away:** If your face leaves the frame for >3 seconds, AirControl immediately enters `LOCKED` state.
+- **Auto-Lock on Step-Away:** If your face leaves the frame for >2.5 seconds, AirControl immediately enters `LOCKED` state.
 
 ### B. Anti-Messiness Signal Engine (No Accidental Triggers)
 Designed specifically so small hand movements, tremors, or resting hands **never** cause unintended clicks or cursor jumps:
@@ -68,11 +67,7 @@ Every gesture is chosen so poses cannot be confused with each other or triggered
 | 3 | **Move Cursor** | **Index Finger Up** (middle, ring, pinky curled) | Deadzone + 1€ Filter; active only in Pointer Pose | Moves cursor (Relative trackpad or Absolute) |
 | 4 | **Left Click / Drag** | **Index + Thumb Pinch** | Hysteresis press/release + **120 ms cursor freeze**; quick pinch (<0.35s) = click, hold (>0.35s) = drag | Left Click / Click-and-Drag |
 | 5 | **Right Click** | **Three Fingers Up** (Index + Middle + Ring extended, pinky curled) | 3D joint-angle check + **0.16s hold** + **500 ms cooldown** (zero conflict with Pointer) | Right Click (Context Menu) |
-| 6 | **Smooth Scroll** | **Two Fingers Up** (Index + Middle extended, ring/pinky curled) | Anchor-joystick vertical displacement past deadzone; smooth 30-unit wheel ticks | Scroll Up / Down |
-| 7 | **App-Aware Radial Pie Menu** | **Rock / Horns (`🤘`)** (Index + Pinky extended, middle/ring curled) | Opens translucent 8-slice wheel around cursor; nudge toward slice & release (center = cancel). Auto-adapts to **YouTube**, **Media**, **Browser**, **Slides**, and **General Windows** | Copy/Paste, Vol±, Mute, Play/Pause, Tabs, Back/Fwd, Voice Typing (`Win+H`) |
-| 8 | **Smooth Pinch-to-Zoom** | **Two-Hand Pinch** (pinch thumb+index on both hands, spread apart / bring together) | 100% zero-conflict with 1-hand gestures; sends smooth `Ctrl + Mouse Wheel` ticks + glowing zoom ripple | Universal Zoom In / Zoom Out (Chrome, YouTube, PDFs, VS Code, Photos, Figma) |
-
-> **v2.0 Polish Included:** Dark-mode **Live Settings & Tuning** window (Tray → *Settings & Live Tuning...*), **Glowing Click & Zoom Cursor Ripples**, **Start with Windows** toggle, and **Silent No-Terminal Launcher** (`Launch_AirControl.vbs`).
+| 6 | **Smooth Scroll** | **Two Fingers Up** (Index + Middle extended, ring/pinky curled) | Vertical delta past deadzone; proportional smooth wheel | Scroll Up / Down |
 
 > **Global Master Kill-Switch (Keyboard):** `Ctrl + Alt + A` immediately turns the camera completely OFF (or back ON) for privacy and battery savings.
 

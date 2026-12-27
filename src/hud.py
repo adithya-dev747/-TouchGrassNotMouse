@@ -27,10 +27,6 @@ _ACTION_ACCENTS = {
     "SCROLL HOLD": "#818CF8",
     "SCROLL UP": "#818CF8",
     "SCROLL DOWN": "#818CF8",
-    "ZOOM IN": "#34D399",
-    "ZOOM OUT": "#FBBF24",
-    "ZOOM HOLD": "#34D399",
-    "ZOOM READY": "#34D399",
     "PINCH": "#38BDF8",
 }
 
